@@ -1,0 +1,1153 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HOME WEATHER STATION | IOT DASHBOARD</title>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/paho-mqtt/1.0.1/mqttws31.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+  :root {
+    --bg: #e8ecf3;
+    --card: #f7f9fc;
+    --card-border: #dfe5ee;
+    --navy: #14233f;
+    --text: #1b2a44;
+    --sub: #5f6f87;
+    --blue: #2563a8;
+    --amber: #d9a441;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif; }
+  html, body { height: 100%; }
+  body {
+    background: linear-gradient(135deg, #dce3ed 0%, #cfd9e6 100%);
+    color: var(--text);
+    display: flex;
+    min-height: 100vh;
+  }
+
+  /* ---------- Sidebar ---------- */
+  .sidebar {
+    width: 190px;
+    flex-shrink: 0;
+    background: rgba(255,255,255,0.55);
+    border-right: 1px solid #dde3ec;
+    padding: 70px 10px 14px;
+    display: flex;
+    flex-direction: column;
+  }
+  .nav-list { list-style: none; display: flex; flex-direction: column; gap: 6px; }
+  .nav-item {
+    display: flex; align-items: center; gap: 12px;
+    padding: 9px 12px; border-radius: 8px;
+    font-size: 13px; font-weight: 500; color: #3f4f68; cursor: pointer;
+  }
+  .nav-item svg { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+  .nav-item.active { background: #dde4f0; color: var(--navy); font-weight: 600; box-shadow: inset 0 0 0 1px #d2dbe9; }
+  .badge-red { margin-left: auto; width: 14px; height: 14px; border-radius: 50%; background: #ef4444; }
+
+  .sidebar-status { margin-top: auto; display: flex; flex-direction: column; gap: 14px; padding: 0 6px; }
+  .st { display: flex; align-items: center; gap: 10px; }
+  .st svg { width: 20px; height: 20px; stroke: #19a67a; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+  .st .t1 { font-size: 11px; font-weight: 600; color: #3f4f68; line-height: 1.2; }
+  .st .t2 { font-size: 11px; font-weight: 600; color: #19a67a; line-height: 1.2; }
+  .st.off svg { stroke: #ef4444; }
+  .st.off .t2 { color: #ef4444; }
+
+  /* ---------- Main ---------- */
+  .main {
+    flex: 1; min-width: 0;
+    padding: 14px 20px 16px;
+    display: flex; flex-direction: column; gap: 12px;
+    height: 100vh; min-height: 640px;
+  }
+  .top-bar { display: flex; justify-content: space-between; align-items: center; }
+  .heading { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 800; color: var(--navy); letter-spacing: .2px; }
+  .heading svg { width: 20px; height: 20px; stroke: var(--navy); fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .heading .light { font-weight: 500; }
+  .timestamp { font-size: 15px; font-weight: 500; color: var(--navy); }
+  .timestamp b { font-weight: 800; }
+
+  .layout {
+    flex: 1; min-height: 0;
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr 0.92fr;
+    grid-template-rows: 158px 150px minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--card-border);
+    border-radius: 12px;
+    padding: 12px 14px;
+    box-shadow: 0 3px 8px rgba(30, 50, 90, 0.06);
+    position: relative;
+    min-height: 0;
+  }
+  .label { font-size: 11px; font-weight: 600; color: #3f4f68; text-transform: uppercase; letter-spacing: .2px; }
+  .ico { position: absolute; top: 12px; right: 14px; width: 15px; height: 15px; stroke: var(--navy); fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .big { font-size: 38px; font-weight: 500; color: var(--navy); line-height: 1.1; margin-top: 4px; }
+  .big .unit { font-size: 38px; font-weight: 500; }
+  .spark { width: 100%; height: 56px; display: block; }
+  .axis { display: flex; justify-content: space-between; font-size: 8px; font-weight: 600; color: #2d3d58; margin-top: 2px; }
+
+  /* positions */
+  .c-temp { grid-column: 1; grid-row: 1; display: flex; flex-direction: column; }
+  .c-hum  { grid-column: 2; grid-row: 1; border: 1.5px solid #8fb2dd; background: #f1f6fc; display: flex; flex-direction: column; }
+  .c-wind { grid-column: 3; grid-row: 1; display: flex; flex-direction: column; }
+  .c-rain { grid-column: 4; grid-row: 1; display: flex; flex-direction: column; }
+  .c-fc   { grid-column: 1 / 4; grid-row: 2; }
+  .c-chart{ grid-column: 1 / 4; grid-row: 3; display: flex; flex-direction: column; }
+  .c-gauges { grid-column: 4; grid-row: 2 / 4; display: flex; flex-direction: column; gap: 10px; }
+
+  .c-temp .spark { margin-top: auto; }
+  .c-temp .axis, .c-wind .axis { margin-top: 2px; }
+
+  /* humidity */
+  .hum-wrap { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; margin-top: -4px; }
+  .hum-wrap svg { width: 150px; height: 96px; }
+  .hum-val { font-size: 17px; font-weight: 500; color: var(--navy); margin-top: -14px; }
+  .hum-state { font-size: 12px; font-weight: 600; color: var(--navy); letter-spacing: .3px; }
+
+  /* wind */
+  .wind-big { font-size: 38px; font-weight: 500; color: var(--navy); line-height: 1.1; margin-top: 4px; }
+  .wind-big .u { font-size: 30px; font-weight: 500; }
+
+  /* rain */
+  .rain-big { font-size: 38px; font-weight: 500; color: var(--navy); line-height: 1.1; margin-top: 2px; }
+  .rain-big .u { font-size: 20px; font-weight: 500; }
+  .rain-sub { font-size: 10px; color: var(--sub); font-weight: 500; }
+  .rain-line { margin-top: auto; width: 100%; height: 14px; }
+
+  /* forecast */
+  .fc-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; margin-top: 8px; height: calc(100% - 22px); }
+  .fc {
+    background: #fbfcfe; border: 1px solid #e3e8f0; border-radius: 9px;
+    text-align: center; padding: 6px 2px 5px;
+    display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+  }
+  .fc.sel { border: 1.5px solid #6f93c5; background: #f1f6fc; }
+  .fc .d { font-size: 12px; font-weight: 700; color: var(--navy); line-height: 1; }
+  .fc .d.today { color: #e49a1c; }
+  .fc .dt { font-size: 9px; color: var(--sub); font-weight: 500; }
+  .fc .ic { font-size: 26px; line-height: 1; }
+  .fc .ds { font-size: 9px; color: #2d3d58; font-weight: 500; }
+  .fc .tp { font-size: 9px; font-weight: 600; color: var(--navy); }
+  .fc .sm { font-size: 9px; color: var(--sub); font-weight: 500; }
+
+  /* chart */
+  .chart-box { position: relative; flex: 1; min-height: 0; margin-top: 4px; }
+
+  /* gauges */
+  .g-title { font-size: 11px; font-weight: 600; color: #3f4f68; text-transform: uppercase; }
+  .g-card {
+    background: #fbfcfe; border: 1px solid #e3e8f0; border-radius: 10px; padding: 10px 12px;
+    box-shadow: 0 2px 5px rgba(30,50,90,.04);
+  }
+  .c-gauges .g-card.press { flex: 0 0 auto; }
+  .c-gauges .g-card.aqi, .c-gauges .g-card.uv { flex: 1; display: flex; flex-direction: column; }
+  .p-ticks { display: flex; gap: 2.6px; height: 16px; align-items: flex-end; margin-top: 8px; }
+  .p-ticks i { flex: 1; background: #d3dae6; height: 100%; border-radius: 1px; }
+  .p-ticks i.on { background: var(--navy); }
+  .p-scale { display: flex; justify-content: space-between; align-items: center; font-size: 10px; color: var(--navy); margin-top: 4px; font-weight: 500; }
+  .p-scale .mid { font-size: 12px; font-weight: 600; }
+  .arc-wrap { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; min-height: 0; }
+  .arc-wrap svg { width: 130px; height: 70px; }
+  .arc-txt { position: absolute; bottom: 4px; text-align: center; }
+  .arc-txt .n { font-size: 24px; font-weight: 500; color: var(--navy); line-height: 1; }
+  .arc-txt .s { font-size: 10px; font-weight: 600; letter-spacing: .3px; margin-top: 2px; }
+
+  /* ================= HALAMAN TAMBAHAN ================= */
+  .pages { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .page { display: none; flex: 1; min-height: 0; flex-direction: column; gap: 12px; }
+  .page.active { display: flex; }
+  .page.scroll { overflow-y: auto; padding: 2px 4px 6px 0; }
+  .page.scroll > * { flex-shrink: 0; }
+  .nav-item { user-select: none; transition: background .15s; }
+  .nav-item:not(.active):hover { background: #edf1f8; }
+
+  .page-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .page-title { font-size: 16px; font-weight: 700; color: var(--navy); }
+  .page-sub { font-size: 11px; color: var(--sub); margin-top: 2px; }
+  .head-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+  .btn { border: 1px solid #cdd6e4; background: #fbfcfe; color: var(--navy); font-size: 12px; font-weight: 600; padding: 7px 13px; border-radius: 8px; cursor: pointer; transition: background .15s; }
+  .btn:hover { background: #eaeff8; }
+  .btn.primary { background: var(--navy); border-color: var(--navy); color: #fff; }
+  .btn.primary:hover { background: #22365c; }
+  .btn.danger { color: #b42323; border-color: #efc4c4; }
+  .btn.danger:hover { background: #fdecec; }
+  .btn.sm { padding: 4px 10px; font-size: 11px; }
+
+  .seg { display: inline-flex; background: #e1e7f1; border-radius: 8px; padding: 3px; gap: 2px; }
+  .seg button { border: 0; background: transparent; font-size: 11px; font-weight: 600; color: #3f4f68; padding: 5px 12px; border-radius: 6px; cursor: pointer; }
+  .seg button.on { background: #fff; color: var(--navy); box-shadow: 0 1px 3px rgba(30,50,90,.18); }
+
+  .inp { width: 100%; border: 1px solid #cdd6e4; border-radius: 8px; padding: 8px 10px; font-size: 12px; background: #fff; color: var(--navy); outline: none; }
+  .inp:focus { border-color: #6f93c5; box-shadow: 0 0 0 3px rgba(111,147,197,.18); }
+  .inp[readonly] { background: #f1f4f9; color: var(--sub); }
+
+  .stat-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
+  .stat { padding: 12px 14px; }
+  .stat .v { font-size: 26px; font-weight: 600; color: var(--navy); margin-top: 4px; line-height: 1.1; }
+  .stat .v small { font-size: 12px; font-weight: 500; color: var(--sub); }
+  .stat .d { font-size: 10px; color: var(--sub); margin-top: 3px; }
+
+  .pill { display: inline-block; font-size: 9.5px; font-weight: 700; letter-spacing: .3px; padding: 3px 9px; border-radius: 20px; white-space: nowrap; }
+  .pill.ok { background: #dcf5ea; color: #157a58; }
+  .pill.off, .pill.crit { background: #fde2e2; color: #b42323; }
+  .pill.warn { background: #fdf0d5; color: #96660a; }
+  .pill.info { background: #dfeafa; color: #2a5ca0; }
+  .pill.done { background: #e6eaf1; color: #5f6f87; }
+
+  .toggle { position: relative; width: 36px; height: 20px; flex-shrink: 0; display: inline-block; }
+  .toggle input { opacity: 0; width: 0; height: 0; }
+  .toggle span { position: absolute; inset: 0; background: #c5cfdf; border-radius: 20px; cursor: pointer; transition: .2s; }
+  .toggle span:before { content: ""; position: absolute; width: 16px; height: 16px; left: 2px; top: 2px; background: #fff; border-radius: 50%; transition: .2s; box-shadow: 0 1px 2px rgba(0,0,0,.25); }
+  .toggle input:checked + span { background: #2f6db5; }
+  .toggle input:checked + span:before { transform: translateX(16px); }
+
+  .tbl { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .tbl th { text-align: left; font-size: 10px; text-transform: uppercase; color: var(--sub); font-weight: 600; padding: 8px 10px; border-bottom: 1px solid #dfe5ee; position: sticky; top: 0; background: var(--card); }
+  .tbl td { padding: 8px 10px; border-bottom: 1px solid #edf1f6; color: var(--navy); }
+  .tbl tr:hover td { background: #f1f5fb; }
+  .tbl-wrap { max-height: 280px; overflow: auto; margin-top: 8px; }
+
+  /* Devices */
+  .dev-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 12px; }
+  .dev { display: flex; flex-direction: column; gap: 12px; }
+  .dev-top { display: flex; gap: 10px; align-items: center; }
+  .dev-ic { width: 38px; height: 38px; border-radius: 10px; background: #e1e9f5; display: flex; align-items: center; justify-content: center; font-size: 19px; flex-shrink: 0; }
+  .dev-name { font-size: 13px; font-weight: 700; color: var(--navy); }
+  .dev-id { font-size: 10px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dev-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 9px 12px; font-size: 12px; color: var(--navy); }
+  .dev-meta .k { color: var(--sub); font-size: 9px; text-transform: uppercase; font-weight: 600; margin-bottom: 1px; }
+  .bat { height: 5px; background: #e1e7f0; border-radius: 4px; overflow: hidden; margin-top: 4px; }
+  .bat i { display: block; height: 100%; border-radius: 4px; }
+  .dev-actions { display: flex; gap: 8px; margin-top: auto; }
+  .mono { font-family: Consolas, "Courier New", monospace; font-size: 10.5px; }
+  .empty { text-align: center; color: var(--sub); font-size: 12px; padding: 26px 10px; grid-column: 1 / -1; }
+
+  /* Reports */
+  .rep-chart-box { position: relative; height: 250px; margin-top: 8px; }
+  .card-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+  /* Settings */
+  .set-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 12px; align-items: start; }
+
+  /* Naikkan card Aplikasi agar sejajar di bawah card General */
+  @media (min-width: 1250px) {
+    .set-grid > .card:last-child {
+      margin-top: -137px;
+    }
+  }
+  .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 11px; }
+  .field label { font-size: 10px; font-weight: 600; color: var(--sub); text-transform: uppercase; }
+  .field-2 { display: grid; grid-template-columns: 1fr 100px; gap: 10px; }
+  .row-t { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px solid #e8edf4; font-size: 12px; color: var(--navy); }
+  .row-t:last-child { border-bottom: 0; }
+  .row-t small { display: block; color: var(--sub); font-size: 10px; margin-top: 1px; }
+  .note { font-size: 10.5px; color: var(--sub); line-height: 1.5; margin-top: 4px; }
+
+  /* Alerts */
+  .alerts-grid { display: grid; grid-template-columns: 1.8fr 1fr; gap: 12px; align-items: start; }
+  .al-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+  .al { display: flex; gap: 12px; padding: 11px 12px; border: 1px solid #e3e8f0; border-left-width: 4px; border-radius: 10px; background: #fbfcfe; align-items: flex-start; }
+  .al.crit { border-left-color: #e04848; }
+  .al.warn { border-left-color: #e0a23a; }
+  .al.info { border-left-color: #3a7bbf; }
+  .al.resolved { opacity: .6; border-left-color: #b9c3d3; }
+  .al-body { flex: 1; min-width: 0; }
+  .al-title { font-size: 13px; font-weight: 700; color: var(--navy); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .al-desc { font-size: 11.5px; color: #3f4f68; margin-top: 3px; line-height: 1.45; }
+  .al-time { font-size: 10px; color: var(--sub); margin-top: 5px; }
+  .al-act { display: flex; flex-direction: column; gap: 6px; }
+  .rule { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center; padding: 9px 0; border-bottom: 1px solid #e8edf4; font-size: 12px; color: var(--navy); }
+  .rule:last-child { border-bottom: 0; }
+  .rule .r-in { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--sub); }
+  .rule .inp { width: 58px; padding: 5px 7px; text-align: center; }
+  @media (max-width: 1000px) { .alerts-grid { grid-template-columns: 1fr; } }
+
+  .toast { position: fixed; bottom: 22px; right: 22px; background: var(--navy); color: #fff; padding: 10px 16px; border-radius: 9px; font-size: 12px; font-weight: 500; opacity: 0; transform: translateY(8px); transition: .25s; pointer-events: none; z-index: 50; box-shadow: 0 6px 18px rgba(20,35,63,.3); }
+  .toast.show { opacity: 1; transform: none; }
+</style>
+</head>
+<body>
+
+<!-- ================= SIDEBAR ================= -->
+<aside class="sidebar">
+  <ul class="nav-list">
+    <li class="nav-item active">
+      <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+      Dashboard
+    </li>
+    <li class="nav-item">
+      <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
+      Devices
+    </li>
+    <li class="nav-item">
+      <svg viewBox="0 0 24 24"><path d="M4 20V4M4 20h16"/><path d="M8 16v-4M12 16V8M16 16v-6"/></svg>
+      Reports
+    </li>
+    <li class="nav-item">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+      Settings
+    </li>
+    <li class="nav-item">
+      <svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+      Alerts <span class="badge-red"></span>
+    </li>
+  </ul>
+
+  <div class="sidebar-status">
+    <div class="st">
+      <svg viewBox="0 0 24 24"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19" r="1" fill="#19a67a"/><path d="M1.5 9a15 15 0 0 1 21 0"/></svg>
+      <div><div class="t1">Wi-Fi</div><div class="t2">connected</div></div>
+    </div>
+    <div class="st off" id="st-station">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19 5a10 10 0 0 1 0 14M5 19A10 10 0 0 1 5 5"/></svg>
+      <div><div class="t1">MiniStation</div><div class="t2" id="status-text">offline</div></div>
+    </div>
+    <div class="st">
+      <svg viewBox="0 0 24 24"><rect x="2" y="7" width="17" height="10" rx="2"/><path d="M22 11v2"/><rect x="4.5" y="9.5" width="10" height="5" fill="#19a67a" stroke="none"/></svg>
+      <div><div class="t1">Battery</div><div class="t2">92%</div></div>
+    </div>
+  </div>
+</aside>
+
+<!-- ================= MAIN ================= -->
+<main class="main">
+  <div class="top-bar">
+    <div class="heading">
+      <svg viewBox="0 0 24 24"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg>
+      <span><span id="hd-name">HOME WEATHER STATION</span> <span class="light">| IOT DASHBOARD</span></span>
+    </div>
+    <div class="timestamp" id="live-datetime">--</div>
+  </div>
+
+  <div class="pages">
+  <section class="page active" id="page-dashboard">
+  <div class="layout">
+
+    <!-- Outdoor Temp -->
+    <div class="card c-temp">
+      <div class="label">Outdoor Temp</div>
+      <svg class="ico" viewBox="0 0 24 24"><path d="M14 14.8V5a2 2 0 0 0-4 0v9.8a4 4 0 1 0 4 0z"/></svg>
+      <div class="big"><span id="temp-val">21.5</span><span class="unit">°C</span></div>
+      <svg class="spark" id="spark-temp" viewBox="0 0 200 56" preserveAspectRatio="none"></svg>
+      <div class="axis"><span>24hr</span><span>16hr</span><span>13hr</span><span>18hr</span><span>24hr</span></div>
+    </div>
+
+    <!-- Humidity -->
+    <div class="card c-hum">
+      <div class="label">Humidity</div>
+      <svg class="ico" viewBox="0 0 24 24"><path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/></svg>
+      <div class="hum-wrap">
+        <svg viewBox="0 0 150 96" id="hum-svg">
+          <defs>
+            <linearGradient id="gBlue" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#1c3f73"/><stop offset="1" stop-color="#2f6db5"/></linearGradient>
+          </defs>
+          <circle cx="75" cy="62" r="52" fill="#fbfdff" stroke="#d6dde8" stroke-width="1.5" clip-path="inset(0 0 24px 0)"/>
+          <!-- arc track -->
+          <path id="hum-track" fill="none" stroke="#dfe5ee" stroke-width="9" stroke-linecap="butt"/>
+          <path id="hum-fill-a" fill="none" stroke="url(#gBlue)" stroke-width="9" stroke-linecap="butt"/>
+          <path id="hum-fill-b" fill="none" stroke="#e0a23a" stroke-width="9" stroke-linecap="butt"/>
+          <g id="hum-ticks"></g>
+          <g id="hum-needle-g">
+            <line x1="75" y1="62" x2="75" y2="26" stroke="#14233f" stroke-width="2.4" stroke-linecap="round"/>
+          </g>
+          <circle cx="75" cy="62" r="5.5" fill="#14233f"/>
+          <circle cx="75" cy="62" r="2" fill="#fff"/>
+        </svg>
+        <div class="hum-val"><span id="hum-val">68</span>%</div>
+        <div class="hum-state" id="hum-state">MODERATE</div>
+      </div>
+    </div>
+
+    <!-- Wind -->
+    <div class="card c-wind">
+      <div class="label">Wind Speed</div>
+      <svg class="ico" viewBox="0 0 24 24"><path d="M3 8h11a3 3 0 1 0-3-3"/><path d="M3 12h16a3 3 0 1 1-3 3"/><path d="M3 16h8"/></svg>
+      <div class="wind-big"><span id="wind-val">14</span> <span class="u">km/h | NNE</span></div>
+      <svg class="spark" id="spark-wind" viewBox="0 0 200 56" preserveAspectRatio="none" style="margin-top:auto"></svg>
+      <div class="axis"><span>24hr</span><span>6hr</span><span>6hr</span><span>10hr</span><span>24hr</span></div>
+    </div>
+
+    <!-- Rain -->
+    <div class="card c-rain">
+      <div class="label">Rain Fall</div>
+      <div style="display:flex;align-items:baseline;gap:8px;margin-top:6px">
+        <div class="rain-big"><span id="rain-val">1.2</span> <span class="u">mm</span></div>
+      </div>
+      <div class="rain-sub">daily total</div>
+      <svg class="rain-line" viewBox="0 0 200 14" preserveAspectRatio="none">
+        <line x1="0" y1="7" x2="200" y2="7" stroke="#c5cfdf" stroke-width="1.5"/>
+        <line x1="0" y1="7" x2="150" y2="7" stroke="#8ea4c6" stroke-width="2"/>
+        <line x1="75" y1="3" x2="75" y2="11" stroke="#14233f" stroke-width="1.2"/>
+        <line x1="150" y1="3" x2="150" y2="11" stroke="#14233f" stroke-width="1.2"/>
+        <circle cx="198" cy="7" r="3" fill="#14233f"/>
+      </svg>
+    </div>
+
+    <!-- Forecast -->
+    <div class="card c-fc">
+      <div class="label">7-Day Forecast</div>
+      <div class="fc-grid" id="fc-grid"></div>
+    </div>
+
+    <!-- Trend chart -->
+    <div class="card c-chart">
+      <div class="label">Temperature &amp; Humidity Trend (24H)</div>
+      <div class="chart-box"><canvas id="trendChart"></canvas></div>
+    </div>
+
+    <!-- Right gauges -->
+    <div class="card c-gauges">
+      <div class="label">Real-Time Gauges</div>
+
+      <div class="g-card press">
+        <div class="g-title">Atmospheric Pressure</div>
+        <div class="p-ticks" id="p-ticks"></div>
+        <div class="p-scale"><span>0</span><span class="mid"><span id="press-val">1014</span> HPa</span><span>1014</span></div>
+      </div>
+
+      <div class="g-card aqi">
+        <div class="g-title">Air Quality (AQI)</div>
+        <div class="arc-wrap">
+          <svg viewBox="0 0 130 70">
+            <path d="M 15 62 A 50 50 0 0 1 115 62" fill="none" stroke="#dfe5ee" stroke-width="11" stroke-linecap="round"/>
+            <path id="aqi-arc" d="M 15 62 A 50 50 0 0 1 115 62" fill="none" stroke="#14233f" stroke-width="11" stroke-linecap="round"/>
+          </svg>
+          <div class="arc-txt"><div class="n">42</div><div class="s" style="color:#1f7a5a">GOOD</div></div>
+        </div>
+      </div>
+
+      <div class="g-card uv">
+        <div class="g-title">UV Index</div>
+        <div class="arc-wrap">
+          <svg viewBox="0 0 130 70">
+            <path d="M 15 62 A 50 50 0 0 1 115 62" fill="none" stroke="#dfe5ee" stroke-width="11" stroke-linecap="round"/>
+            <path id="uv-arc" d="M 15 62 A 50 50 0 0 1 115 62" fill="none" stroke="#14233f" stroke-width="11" stroke-linecap="round"/>
+          </svg>
+          <div class="arc-txt"><div class="n">1</div><div class="s" style="color:#3a7bbf">LOW</div></div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+  </section>
+
+  <!-- ================= DEVICES ================= -->
+  <section class="page scroll" id="page-devices">
+    <div class="page-head">
+      <div>
+        <div class="page-title">Devices</div>
+        <div class="page-sub">Kelola sensor dan perangkat yang terhubung ke stasiun cuaca</div>
+      </div>
+      <div class="head-actions">
+        <input class="inp" id="dev-search" placeholder="Cari perangkat…" style="width:190px">
+        <div class="seg" id="dev-filter">
+          <button class="on" data-f="all">Semua</button>
+          <button data-f="online">Online</button>
+          <button data-f="offline">Offline</button>
+        </div>
+        <button class="btn primary" id="dev-add">+ Tambah</button>
+      </div>
+    </div>
+    <div class="stat-row" id="dev-stats"></div>
+    <div class="dev-grid" id="dev-grid"></div>
+  </section>
+
+  <!-- ================= REPORTS ================= -->
+  <section class="page scroll" id="page-reports">
+    <div class="page-head">
+      <div>
+        <div class="page-title">Reports</div>
+        <div class="page-sub">Ringkasan dan riwayat data cuaca</div>
+      </div>
+      <div class="head-actions">
+        <div class="seg" id="rep-range">
+          <button data-r="24h">24 Jam</button>
+          <button class="on" data-r="7d">7 Hari</button>
+          <button data-r="30d">30 Hari</button>
+        </div>
+        <button class="btn primary" id="rep-export">⬇ Ekspor CSV</button>
+      </div>
+    </div>
+    <div class="stat-row" id="rep-stats"></div>
+    <div class="card">
+      <div class="card-head">
+        <div class="label">Grafik Riwayat</div>
+        <div class="seg" id="rep-metric">
+          <button class="on" data-m="temp">Suhu</button>
+          <button data-m="hum">Kelembapan</button>
+          <button data-m="wind">Angin</button>
+          <button data-m="rain">Hujan</button>
+        </div>
+      </div>
+      <div class="rep-chart-box"><canvas id="repChart"></canvas></div>
+    </div>
+    <div class="card">
+      <div class="label">Data Rinci</div>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead id="rep-thead"></thead>
+          <tbody id="rep-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= SETTINGS ================= -->
+  <section class="page scroll" id="page-settings">
+    <div class="page-head">
+      <div>
+        <div class="page-title">Settings</div>
+        <div class="page-sub">Pengaturan stasiun, koneksi MQTT, dan notifikasi</div>
+      </div>
+      <div class="head-actions">
+        <button class="btn" id="set-reset">Reset</button>
+        <button class="btn primary" id="set-save">Simpan Pengaturan</button>
+      </div>
+    </div>
+
+    <div class="set-grid">
+      <div class="card">
+        <div class="label" style="margin-bottom:12px">General</div>
+        <div class="field"><label for="s-name">Nama Stasiun</label><input class="inp" id="s-name" placeholder="Home Weather Station"></div>
+        <div class="field"><label for="s-loc">Lokasi</label><input class="inp" id="s-loc" placeholder="Kota, Provinsi"></div>
+        <div class="field" style="margin-bottom:0"><label for="s-retention">Penyimpanan Riwayat</label>
+          <select class="inp" id="s-retention">
+            <option value="7">7 hari</option>
+            <option value="30">30 hari</option>
+            <option value="90">90 hari</option>
+            <option value="365">1 tahun</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="label" style="margin-bottom:12px">Koneksi MQTT</div>
+        <div class="field field-2" style="display:grid">
+          <div style="display:flex;flex-direction:column;gap:4px"><label for="s-host">Broker Host</label><input class="inp" id="s-host" placeholder="broker.emqx.io"></div>
+          <div style="display:flex;flex-direction:column;gap:4px"><label for="s-port">Port</label><input class="inp" id="s-port" type="number" placeholder="8084"></div>
+        </div>
+        <div class="field"><label for="s-ttemp">Topik Suhu</label><input class="inp mono" id="s-ttemp"></div>
+        <div class="field"><label for="s-thum">Topik Kelembapan</label><input class="inp mono" id="s-thum"></div>
+        <div class="field"><label for="s-twind">Topik Angin</label><input class="inp mono" id="s-twind"></div>
+        <div class="row-t" style="border-bottom:0;padding-top:0">
+          <div>Gunakan SSL (WSS)<small>Wajib untuk port 8084</small></div>
+          <label class="toggle"><input type="checkbox" id="s-ssl"><span></span></label>
+        </div>
+        <div class="note">Perubahan koneksi berlaku setelah dashboard dimuat ulang.</div>
+        <button class="btn sm" id="set-reconnect" style="margin-top:8px">Hubungkan Ulang</button>
+      </div>
+
+      <div class="card">
+        <div class="label" style="margin-bottom:6px">Notifikasi</div>
+        <div class="row-t"><div>Notifikasi browser<small>Tampilkan pemberitahuan saat alert baru muncul</small></div><label class="toggle"><input type="checkbox" id="s-nbrowser"><span></span></label></div>
+        <div class="row-t"><div>Suara peringatan<small>Bunyi singkat untuk alert kritis</small></div><label class="toggle"><input type="checkbox" id="s-nsound"><span></span></label></div>
+        <div class="row-t"><div>Ringkasan harian via email<small>Laporan cuaca dikirim setiap pagi</small></div><label class="toggle"><input type="checkbox" id="s-nemail"><span></span></label></div>
+      </div>
+
+      <div class="card">
+        <div class="label" style="margin-bottom:12px">Aplikasi</div>
+        <div class="field"><label>Client ID</label><input class="inp mono" id="s-client" readonly></div>
+        <div class="row-t"><div>Versi dashboard<small>Home Weather Station</small></div><span class="pill info">v1.0</span></div>
+        <div class="row-t"><div>Hapus data lokal<small>Pengaturan dan aturan alert pada browser ini</small></div><button class="btn sm danger" id="set-clear">Hapus</button></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= ALERTS ================= -->
+  <section class="page scroll" id="page-alerts">
+    <div class="page-head">
+      <div>
+        <div class="page-title">Alerts</div>
+        <div class="page-sub">Peringatan dari sensor dan perangkat</div>
+      </div>
+      <div class="head-actions">
+        <div class="seg" id="al-filter">
+          <button class="on" data-f="all">Semua</button>
+          <button data-f="active">Aktif</button>
+          <button data-f="resolved">Selesai</button>
+        </div>
+        <button class="btn" id="al-clear-all">Selesaikan Semua</button>
+      </div>
+    </div>
+    <div class="stat-row" id="al-stats"></div>
+    <div class="alerts-grid">
+      <div class="card">
+        <div class="label">Daftar Alert</div>
+        <div class="al-list" id="al-list"></div>
+      </div>
+      <div class="card">
+        <div class="label" style="margin-bottom:4px">Aturan Alert</div>
+        <div id="al-rules"></div>
+        <div class="note">Alert baru dibuat otomatis saat data MQTT melewati batas yang diatur di sini.</div>
+      </div>
+    </div>
+  </section>
+
+  </div>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+/* ================= HELPERS ================= */
+const $ = id => document.getElementById(id);
+
+/* ---- jam & tanggal live ---- */
+function tick() {
+  const now = new Date();
+  const d = now.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'short', day: 'numeric' }).toUpperCase();
+  const t = now.toLocaleTimeString('id-ID', { hour12: false }).replace(/\./g, ':');
+  $('live-datetime').innerHTML = `${d} | <b>${t}</b>`;
+}
+tick(); setInterval(tick, 1000);
+
+/* ---- forecast 7 hari (tanggal dinamis) ---- */
+(function buildForecast() {
+  const data = [
+    ['⛅', 'Partly Cloudy', 'PM Showers'],
+    ['⛈️', 'Thunderstorm', 'PM Showers'],
+    ['🌧️', 'Rainy', 'Rainy'],
+    ['☀️', 'Sunny', 'Sunny'],
+    ['☀️', 'Sunny', 'Sunny'],
+    ['☀️', 'Sunny', 'PM Showers'],
+    ['🌤️', 'Partly', 'PM Showers']
+  ];
+  const days = ['SUN','MON','TUE','WED','THU','FRI','SAT'];
+  const grid = $('fc-grid');
+  const base = new Date();
+  data.forEach((x, i) => {
+    const dt = new Date(base); dt.setDate(base.getDate() + i + 1);
+    const el = document.createElement('div');
+    el.className = 'fc' + (i === 0 ? ' sel' : '');
+    const ds = `${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,'0')}-${String(dt.getDate()).padStart(2,'0')}`;
+    el.innerHTML = `<div class="d">${days[dt.getDay()]}</div><div class="dt">${ds}</div><div class="ic">${x[0]}</div><div class="ds">${x[1]}</div><div class="tp">22°C / 15°C</div><div class="sm">${x[2]}</div>`;
+    grid.appendChild(el);
+  });
+})();
+
+/* ---- pressure ticks ---- */
+(function buildPressure() {
+  const wrap = $('p-ticks');
+  const total = 40, on = 25;
+  for (let i = 0; i < total; i++) {
+    const t = document.createElement('i');
+    if (i < on) t.className = 'on';
+    wrap.appendChild(t);
+  }
+})();
+
+/* ---- arc gauges (AQI, UV) ---- */
+function setArc(id, frac) {
+  const p = $(id), len = Math.PI * 50;
+  p.setAttribute('stroke-dasharray', `${len * frac} ${len}`);
+}
+setArc('aqi-arc', 0.6);
+setArc('uv-arc', 0.2);
+
+/* ---- sparkline ---- */
+function drawSpark(id, data, color, fillColor) {
+  const svg = $(id), W = 200, H = 56, pad = 6;
+  const min = Math.min(...data), max = Math.max(...data), rng = (max - min) || 1;
+  const pts = data.map((v, i) => [ (i / (data.length - 1)) * W, H - pad - ((v - min) / rng) * (H - pad * 2) ]);
+  let d = `M${pts[0][0]},${pts[0][1]}`;
+  for (let i = 1; i < pts.length; i++) {
+    const cx = (pts[i-1][0] + pts[i][0]) / 2;
+    d += ` C${cx},${pts[i-1][1]} ${cx},${pts[i][1]} ${pts[i][0]},${pts[i][1]}`;
+  }
+  svg.innerHTML =
+    `<path d="${d} L${W},${H} L0,${H} Z" fill="${fillColor}"/>` +
+    `<path d="${d}" fill="none" stroke="${color}" stroke-width="1.8" vector-effect="non-scaling-stroke"/>`;
+}
+const tempHist = [17, 18, 19.5, 21, 20.5, 19, 18.5, 20, 21.5, 21.5];
+const windHist = [10, 12, 9, 11, 16, 13, 17, 12, 15, 14];
+drawSpark('spark-temp', tempHist, '#27406b', 'rgba(60,90,140,0.15)');
+drawSpark('spark-wind', windHist, '#3d4f6b', 'rgba(90,110,140,0.15)');
+
+/* ---- humidity speedometer ---- */
+const HC = { x: 75, y: 62, r: 44 };
+const A0 = -225 * Math.PI / 180, A1 = 45 * Math.PI / 180; // lengkung 270°
+function polar(a, r = HC.r) { return [HC.x + r * Math.cos(a), HC.y + r * Math.sin(a)]; }
+function arcPath(f0, f1) {
+  const a0 = A0 + (A1 - A0) * f0, a1 = A0 + (A1 - A0) * f1;
+  const [x0, y0] = polar(a0), [x1, y1] = polar(a1);
+  const large = (a1 - a0) > Math.PI ? 1 : 0;
+  return `M${x0},${y0} A${HC.r},${HC.r} 0 ${large} 1 ${x1},${y1}`;
+}
+$('hum-track').setAttribute('d', arcPath(0, 1));
+(function humTicks() {
+  const g = $('hum-ticks');
+  for (let i = 0; i <= 20; i++) {
+    const f = i / 20, a = A0 + (A1 - A0) * f, major = i % 5 === 0;
+    const [x0, y0] = polar(a, HC.r - 6), [x1, y1] = polar(a, HC.r - (major ? 12 : 9));
+    const l = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    l.setAttribute('x1', x0); l.setAttribute('y1', y0); l.setAttribute('x2', x1); l.setAttribute('y2', y1);
+    l.setAttribute('stroke', '#5f6f87'); l.setAttribute('stroke-width', major ? 1.4 : 0.8);
+    g.appendChild(l);
+  }
+})();
+function setHumidity(h) {
+  h = Math.max(0, Math.min(100, h));
+  const f = h / 100, split = Math.min(f, 0.8);
+  $('hum-fill-a').setAttribute('d', arcPath(0, Math.max(split, 0.001)));
+  $('hum-fill-b').setAttribute('d', f > 0.8 ? arcPath(0.8, f) : arcPath(0.8, 0.8001));
+  // jarum: 0% = -135°, 100% = +135° (relatif terhadap atas)
+  const ang = -135 + f * 270;
+  $('hum-needle-g').setAttribute('transform', `rotate(${ang} ${HC.x} ${HC.y})`);
+  $('hum-val').innerText = Math.round(h);
+  $('hum-state').innerText = h < 30 ? 'DRY' : h <= 60 ? 'COMFORT' : h <= 80 ? 'MODERATE' : 'HUMID';
+}
+setHumidity(68);
+
+/* ================= CHART ================= */
+function hourLabels(n) {
+  const out = [], now = new Date();
+  for (let i = n - 1; i >= 0; i--) {
+    const t = new Date(now.getTime() - i * 2 * 3600 * 1000);
+    out.push(String(t.getHours()).padStart(2, '0') + ':00');
+  }
+  return out;
+}
+const trendChart = new Chart($('trendChart').getContext('2d'), {
+  type: 'line',
+  data: {
+    labels: hourLabels(12),
+    datasets: [
+      { label: 'Temp (°C)', data: [17, 18.5, 19.5, 21.5, 21, 20, 19, 18, 16, 15, 15.5, 16],
+        borderColor: '#1f3a6b', backgroundColor: 'rgba(60, 95, 150, 0.18)', borderWidth: 1.8, tension: 0.4, fill: true, pointRadius: 0, yAxisID: 'y' },
+      { label: 'Humidity (%)', data: [42, 38, 35, 36, 42, 48, 55, 68, 75, 78, 72, 70],
+        borderColor: '#d9a441', backgroundColor: 'rgba(217, 164, 65, 0.16)', borderWidth: 1.8, tension: 0.4, fill: true, pointRadius: 0, yAxisID: 'y1' }
+    ]
+  },
+  options: {
+    responsive: true,
+    maintainAspectRatio: false,
+    interaction: { mode: 'index', intersect: false },
+    plugins: {
+      legend: { position: 'top', align: 'end', labels: { boxWidth: 7, boxHeight: 7, usePointStyle: true, pointStyle: 'circle', font: { size: 10, weight: '500' }, color: '#1b2a44' } }
+    },
+    scales: {
+      y:  { type: 'linear', position: 'left', min: 12, max: 24, ticks: { stepSize: 2, font: { size: 9 }, color: '#2d3d58' }, grid: { color: '#e3e8f0' },
+            title: { display: true, text: '°C', align: 'end', font: { size: 9 }, color: '#2d3d58' } },
+      y1: { type: 'linear', position: 'right', min: 0, max: 100, ticks: { stepSize: 25, font: { size: 9 }, color: '#2d3d58' }, grid: { drawOnChartArea: false },
+            title: { display: true, text: '%', align: 'end', font: { size: 9 }, color: '#2d3d58' } },
+      x:  { ticks: { font: { size: 9 }, color: '#2d3d58' }, grid: { color: '#e3e8f0' } }
+    }
+  }
+});
+
+/* ================= MQTT ================= */
+const _cfg = (() => { try { return JSON.parse(localStorage.getItem('hws-settings')) || {}; } catch (e) { return {}; } })();
+const brokerHost = _cfg.host || "broker.emqx.io";
+const brokerPort = _cfg.port || 8084;
+const clientId = "weather_dash_" + Math.random().toString(16).substring(2, 8);
+const client = new Paho.MQTT.Client(brokerHost, Number(brokerPort), clientId);
+
+const topicTemp = _cfg.tTemp || "weather/suhu";
+const topicHum  = _cfg.tHum  || "weather/kelembapan";
+const topicWind = _cfg.tWind || "weather/angin";
+
+let curTemp = null, curHum = null;
+
+function setStation(online) {
+  $('st-station').className = 'st' + (online ? '' : ' off');
+  $('status-text').innerText = online ? 'online' : 'offline';
+}
+
+client.onConnectionLost = function () {
+  setStation(false);
+  setTimeout(connectMQTT, 3000);
+};
+
+client.onMessageArrived = function (message) {
+  const payload = message.payloadString;
+  const timeStr = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false }).replace('.', ':');
+
+  if (message.destinationName === topicTemp) {
+    curTemp = parseFloat(payload);
+    if (!isNaN(curTemp)) {
+      $('temp-val').innerText = curTemp.toFixed(1);
+      tempHist.push(curTemp); tempHist.shift();
+      drawSpark('spark-temp', tempHist, '#27406b', 'rgba(60,90,140,0.15)');
+    }
+  } else if (message.destinationName === topicHum) {
+    curHum = parseFloat(payload);
+    if (!isNaN(curHum)) setHumidity(curHum);
+  } else if (message.destinationName === topicWind) {
+    const w = parseFloat(payload);
+    if (!isNaN(w)) {
+      $('wind-val').innerText = w.toFixed(0);
+      windHist.push(w); windHist.shift();
+      drawSpark('spark-wind', windHist, '#3d4f6b', 'rgba(90,110,140,0.15)');
+    }
+  }
+
+  if (curTemp !== null && curHum !== null && !isNaN(curTemp) && !isNaN(curHum)) {
+    trendChart.data.labels.push(timeStr);
+    trendChart.data.datasets[0].data.push(curTemp);
+    trendChart.data.datasets[1].data.push(curHum);
+    if (trendChart.data.labels.length > 12) {
+      trendChart.data.labels.shift();
+      trendChart.data.datasets[0].data.shift();
+      trendChart.data.datasets[1].data.shift();
+    }
+    trendChart.update();
+    curTemp = null; curHum = null;
+  }
+};
+
+function connectMQTT() {
+  client.connect({
+    useSSL: _cfg.ssl !== false,
+    timeout: 5,
+    onSuccess: function () {
+      setStation(true);
+      client.subscribe(topicTemp);
+      client.subscribe(topicHum);
+      client.subscribe(topicWind);
+    },
+    onFailure: function () {
+      setStation(false);
+      setTimeout(connectMQTT, 5000);
+    }
+  });
+}
+/* ================= NAVIGASI HALAMAN ================= */
+const PAGES = ['dashboard', 'devices', 'reports', 'settings', 'alerts'];
+document.querySelectorAll('.nav-item').forEach((el, i) => {
+  el.dataset.page = PAGES[i];
+  el.addEventListener('click', () => showPage(PAGES[i]));
+});
+function showPage(name) {
+  document.querySelectorAll('.nav-item').forEach(el => el.classList.toggle('active', el.dataset.page === name));
+  document.querySelectorAll('.page').forEach(p => p.classList.toggle('active', p.id === 'page-' + name));
+  if (name === 'dashboard') trendChart.resize();
+  if (name === 'reports') renderReports();
+  if (name === 'devices') renderDevices();
+  if (name === 'alerts') renderAlerts();
+  try { location.hash = name; } catch (e) {}
+}
+
+/* ================= UTIL ================= */
+function toast(msg) {
+  const t = $('toast'); t.innerText = msg; t.classList.add('show');
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2300);
+}
+function ago(ts) {
+  const m = Math.round((Date.now() - ts) / 60000);
+  if (m < 1) return 'baru saja';
+  if (m < 60) return m + ' mnt lalu';
+  const h = Math.round(m / 60);
+  if (h < 24) return h + ' jam lalu';
+  return Math.round(h / 24) + ' hari lalu';
+}
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function bindSeg(id, attr, cb) {
+  $(id).addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    $(id).querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+    cb(b.dataset[attr]);
+  });
+}
+function statCard(label, value, unit, desc) {
+  return `<div class="card stat"><div class="label">${label}</div><div class="v">${value}${unit ? ` <small>${unit}</small>` : ''}</div>${desc ? `<div class="d">${desc}</div>` : ''}</div>`;
+}
+
+/* ================= DEVICES ================= */
+const devices = [
+  { id: 'WS-001', name: 'MiniStation', ic: '🌦️', type: 'ESP32 · Weather Station', topic: `${topicTemp}, ${topicHum}, ${topicWind}`, fw: 'v1.4.2', bat: 92, rssi: null, online: false, seen: Date.now() - 3600e3, live: true },
+  { id: 'TH-102', name: 'Indoor Sensor', ic: '🌡️', type: 'DHT22 · Suhu & Kelembapan', topic: 'home/indoor', fw: 'v1.2.0', bat: 76, rssi: -64, online: true, seen: Date.now() - 60e3 },
+  { id: 'RG-203', name: 'Rain Gauge', ic: '🌧️', type: 'Tipping Bucket', topic: 'weather/hujan', fw: 'v1.1.3', bat: 64, rssi: -71, online: true, seen: Date.now() - 120e3 },
+  { id: 'AN-304', name: 'Anemometer', ic: '💨', type: 'Sensor Kecepatan Angin', topic: 'weather/angin', fw: 'v1.3.1', bat: 48, rssi: -67, online: true, seen: Date.now() - 60e3 },
+  { id: 'AQ-405', name: 'Air Quality Node', ic: '🍃', type: 'PMS5003 · AQI', topic: 'weather/aqi', fw: 'v1.0.9', bat: 18, rssi: -80, online: true, seen: Date.now() - 240e3 },
+  { id: 'UV-506', name: 'UV Sensor', ic: '☀️', type: 'GUVA-S12SD', topic: 'weather/uv', fw: 'v1.0.4', bat: 31, rssi: null, online: false, seen: Date.now() - 3 * 3600e3 }
+];
+let devFilter = 'all', devQuery = '';
+function sigText(r) { return r == null ? '—' : r > -60 ? 'Sangat baik' : r > -70 ? 'Baik' : r > -80 ? 'Cukup' : 'Lemah'; }
+function batColor(b) { return b < 20 ? '#e04848' : b < 50 ? '#e0a23a' : '#19a67a'; }
+function renderDevices() {
+  const on = devices.filter(d => d.online).length;
+  $('dev-stats').innerHTML =
+    statCard('Total Perangkat', devices.length, '', 'Terdaftar') +
+    statCard('Online', on, '', 'Mengirim data') +
+    statCard('Offline', devices.length - on, '', 'Tidak merespons') +
+    statCard('Baterai Rendah', devices.filter(d => d.bat < 20).length, '', 'Di bawah 20%');
+
+  const q = devQuery.trim().toLowerCase();
+  const list = devices.filter(d =>
+    (devFilter === 'all' || (devFilter === 'online') === d.online) &&
+    (!q || (d.name + d.id + d.type).toLowerCase().includes(q)));
+
+  $('dev-grid').innerHTML = list.length ? list.map(d => `
+    <div class="card dev">
+      <div class="dev-top">
+        <div class="dev-ic">${d.ic}</div>
+        <div style="flex:1;min-width:0"><div class="dev-name">${esc(d.name)}</div><div class="dev-id">${esc(d.id)} · ${esc(d.type)}</div></div>
+        <span class="pill ${d.online ? 'ok' : 'off'}">${d.online ? 'ONLINE' : 'OFFLINE'}</span>
+      </div>
+      <div class="dev-meta">
+        <div><div class="k">Baterai</div><div>${d.bat}%</div><div class="bat"><i style="width:${d.bat}%;background:${batColor(d.bat)}"></i></div></div>
+        <div><div class="k">Sinyal</div><div>${sigText(d.rssi)}${d.rssi != null ? ` <span style="color:var(--sub);font-size:10px">(${d.rssi} dBm)</span>` : ''}</div></div>
+        <div><div class="k">Firmware</div><div>${esc(d.fw)}</div></div>
+        <div><div class="k">Terakhir aktif</div><div>${ago(d.seen)}</div></div>
+        <div style="grid-column:1/3"><div class="k">Topik MQTT</div><div class="mono">${esc(d.topic)}</div></div>
+      </div>
+      <div class="dev-actions">
+        <button class="btn sm" data-act="restart" data-id="${d.id}">↻ Restart</button>
+        <button class="btn sm danger" data-act="remove" data-id="${d.id}">Hapus</button>
+      </div>
+    </div>`).join('') : '<div class="empty">Tidak ada perangkat yang cocok.</div>';
+}
+$('dev-search').addEventListener('input', e => { devQuery = e.target.value; renderDevices(); });
+bindSeg('dev-filter', 'f', f => { devFilter = f; renderDevices(); });
+$('dev-add').addEventListener('click', () => {
+  const n = prompt('Nama perangkat baru:');
+  if (!n || !n.trim()) return;
+  const slug = n.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  devices.push({ id: 'NEW-' + Math.floor(100 + Math.random() * 900), name: n.trim(), ic: '📟', type: 'Perangkat baru', topic: 'weather/' + slug, fw: 'v1.0.0', bat: 100, rssi: null, online: false, seen: Date.now() });
+  renderDevices(); toast('Perangkat ditambahkan');
+});
+$('dev-grid').addEventListener('click', e => {
+  const b = e.target.closest('button[data-act]'); if (!b) return;
+  const d = devices.find(x => x.id === b.dataset.id); if (!d) return;
+  if (b.dataset.act === 'restart') {
+    toast(d.online ? `Perintah restart dikirim ke ${d.name}` : `${d.name} sedang offline`);
+  } else if (confirm(`Hapus perangkat "${d.name}"?`)) {
+    devices.splice(devices.indexOf(d), 1); renderDevices(); toast('Perangkat dihapus');
+  }
+});
+
+/* status MiniStation ikut koneksi MQTT */
+let stationWasOnline = false;
+const _setStation = setStation;
+setStation = function (online) {
+  _setStation(online);
+  const d = devices.find(x => x.live); if (!d) return;
+  d.online = online; d.seen = Date.now(); d.rssi = online ? -58 : null;
+  if (online) {
+    stationWasOnline = true;
+    alerts.forEach(a => { if (a.key === 'off-ws' && a.status === 'active') a.status = 'resolved'; });
+  } else if (stationWasOnline && !alerts.some(a => a.key === 'off-ws' && a.status === 'active')) {
+    addAlert('crit', 'MiniStation offline', 'Koneksi ke broker MQTT terputus. Perangkat WS-001 tidak mengirim data.', 'off-ws');
+  }
+  renderDevices(); renderAlerts();
+};
+
+/* ================= REPORTS ================= */
+let repRange = '7d', repMetric = 'temp', repChart = null;
+function seeded(seed) { let s = seed; return () => { s = (s * 9301 + 49297) % 233280; return s / 233280; }; }
+function genReport(range) {
+  const rnd = seeded(range === '24h' ? 11 : range === '7d' ? 22 : 33);
+  const n = range === '24h' ? 24 : range === '7d' ? 7 : 30;
+  const now = new Date(), rows = [];
+  for (let i = n - 1; i >= 0; i--) {
+    const d = new Date(now); let label, avg, spread;
+    if (range === '24h') {
+      d.setHours(now.getHours() - i);
+      label = String(d.getHours()).padStart(2, '0') + ':00';
+      avg = 20.5 + 3.5 * Math.sin(((d.getHours() - 9) / 24) * 2 * Math.PI) + (rnd() - .5) * .6; spread = .4;
+    } else {
+      d.setDate(now.getDate() - i);
+      label = d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' });
+      avg = 21.5 + (rnd() - .5) * 5; spread = 1.8 + rnd() * 1.6;
+    }
+    const hum = Math.max(35, Math.min(95, 70 - (avg - 20) * 2.2 + rnd() * 8));
+    const wind = 8 + rnd() * 14;
+    const rain = rnd() > .55 ? rnd() * (range === '24h' ? 1.4 : 9) : 0;
+    rows.push({ label, avg, max: avg + spread, min: avg - spread - rnd(), hum, wind, rain });
+  }
+  return rows;
+}
+function renderReports() {
+  const rows = genReport(repRange);
+  const sum = a => a.reduce((x, y) => x + y, 0), mean = a => sum(a) / a.length;
+  const rangeTxt = { '24h': '24 jam terakhir', '7d': '7 hari terakhir', '30d': '30 hari terakhir' }[repRange];
+  $('rep-stats').innerHTML =
+    statCard('Suhu Rata-rata', mean(rows.map(r => r.avg)).toFixed(1), '°C', rangeTxt) +
+    statCard('Suhu Tertinggi', Math.max(...rows.map(r => r.max)).toFixed(1), '°C', rangeTxt) +
+    statCard('Suhu Terendah', Math.min(...rows.map(r => r.min)).toFixed(1), '°C', rangeTxt) +
+    statCard('Kelembapan Rata-rata', mean(rows.map(r => r.hum)).toFixed(0), '%', rangeTxt) +
+    statCard('Angin Tertinggi', Math.max(...rows.map(r => r.wind)).toFixed(0), 'km/h', rangeTxt) +
+    statCard('Total Hujan', sum(rows.map(r => r.rain)).toFixed(1), 'mm', rangeTxt);
+
+  /* grafik */
+  const L = rows.map(r => r.label);
+  const line = (label, data, color, extra = {}) => Object.assign({ label, data: data.map(v => +v.toFixed(1)), borderColor: color, borderWidth: 1.8, tension: .35, pointRadius: rows.length <= 7 ? 3 : 0, pointBackgroundColor: color }, extra);
+  let type = 'line', unit = '°C', ds;
+  if (repMetric === 'temp') ds = [
+    line('Rata-rata', rows.map(r => r.avg), '#1f3a6b', { fill: true, backgroundColor: 'rgba(60,95,150,.15)' }),
+    line('Maks', rows.map(r => r.max), '#e0a23a', { borderDash: [4, 3] }),
+    line('Min', rows.map(r => r.min), '#3a7bbf', { borderDash: [4, 3] })];
+  else if (repMetric === 'hum') { unit = '%'; ds = [line('Kelembapan', rows.map(r => r.hum), '#d9a441', { fill: true, backgroundColor: 'rgba(217,164,65,.16)' })]; }
+  else if (repMetric === 'wind') { unit = 'km/h'; ds = [line('Kecepatan angin', rows.map(r => r.wind), '#4a5f80', { fill: true, backgroundColor: 'rgba(90,110,140,.15)' })]; }
+  else { type = 'bar'; unit = 'mm'; ds = [{ label: 'Curah hujan', data: rows.map(r => +r.rain.toFixed(1)), backgroundColor: '#6f93c5', borderRadius: 3 }]; }
+
+  if (repChart) repChart.destroy();
+  repChart = new Chart($('repChart').getContext('2d'), {
+    type, data: { labels: L, datasets: ds },
+    options: {
+      responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+      plugins: { legend: { display: ds.length > 1, position: 'top', align: 'end', labels: { boxWidth: 8, usePointStyle: true, font: { size: 10 }, color: '#1b2a44' } } },
+      scales: {
+        y: { title: { display: true, text: unit, font: { size: 10 } }, ticks: { font: { size: 10 }, color: '#2d3d58' }, grid: { color: '#e3e8f0' } },
+        x: { ticks: { font: { size: 10 }, color: '#2d3d58', maxTicksLimit: 12 }, grid: { display: false } }
+      }
+    }
+  });
+
+  /* tabel */
+  $('rep-thead').innerHTML = `<tr><th>${repRange === '24h' ? 'Jam' : 'Tanggal'}</th><th>Suhu Rata² (°C)</th><th>Maks</th><th>Min</th><th>Kelembapan (%)</th><th>Angin (km/h)</th><th>Hujan (mm)</th></tr>`;
+  $('rep-tbody').innerHTML = rows.slice().reverse().map(r =>
+    `<tr><td><b>${r.label}</b></td><td>${r.avg.toFixed(1)}</td><td>${r.max.toFixed(1)}</td><td>${r.min.toFixed(1)}</td><td>${r.hum.toFixed(0)}</td><td>${r.wind.toFixed(0)}</td><td>${r.rain.toFixed(1)}</td></tr>`).join('');
+}
+bindSeg('rep-range', 'r', r => { repRange = r; renderReports(); });
+bindSeg('rep-metric', 'm', m => { repMetric = m; renderReports(); });
+$('rep-export').addEventListener('click', () => {
+  const rows = genReport(repRange);
+  const csv = ['Waktu,Suhu Rata-rata (C),Suhu Maks (C),Suhu Min (C),Kelembapan (%),Angin (km/h),Hujan (mm)']
+    .concat(rows.map(r => [r.label, r.avg, r.max, r.min, r.hum, r.wind, r.rain].map((v, i) => i ? (+v).toFixed(1) : v).join(','))).join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+  a.download = `laporan-cuaca-${repRange}.csv`; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  toast('Laporan CSV diunduh');
+});
+
+/* ================= SETTINGS ================= */
+const SKEY = 'hws-settings';
+const DEF = { name: 'Home Weather Station', loc: '', retention: '30', host: 'broker.emqx.io', port: 8084, tTemp: 'weather/suhu', tHum: 'weather/kelembapan', tWind: 'weather/angin', ssl: true, nBrowser: true, nSound: false, nEmail: false };
+const FIELDS = { name: 's-name', loc: 's-loc', retention: 's-retention', host: 's-host', port: 's-port', tTemp: 's-ttemp', tHum: 's-thum', tWind: 's-twind' };
+const TOGGLES = { ssl: 's-ssl', nBrowser: 's-nbrowser', nSound: 's-nsound', nEmail: 's-nemail' };
+function loadS() { try { return Object.assign({}, DEF, JSON.parse(localStorage.getItem(SKEY)) || {}); } catch (e) { return Object.assign({}, DEF); } }
+function fillSettings() {
+  const S = loadS();
+  Object.entries(FIELDS).forEach(([k, id]) => $(id).value = S[k]);
+  Object.entries(TOGGLES).forEach(([k, id]) => $(id).checked = !!S[k]);
+  $('s-client').value = clientId;
+  $('hd-name').innerText = (S.name || DEF.name).toUpperCase();
+}
+$('set-save').addEventListener('click', () => {
+  const S = {};
+  Object.entries(FIELDS).forEach(([k, id]) => S[k] = $(id).value.trim());
+  S.port = Number(S.port) || DEF.port;
+  Object.entries(TOGGLES).forEach(([k, id]) => S[k] = $(id).checked);
+  try { localStorage.setItem(SKEY, JSON.stringify(S)); toast('Pengaturan disimpan'); } catch (e) { toast('Gagal menyimpan pengaturan'); }
+  $('hd-name').innerText = (S.name || DEF.name).toUpperCase();
+});
+$('set-reset').addEventListener('click', () => {
+  try { localStorage.removeItem(SKEY); } catch (e) {}
+  fillSettings(); toast('Pengaturan dikembalikan ke default');
+});
+$('set-reconnect').addEventListener('click', () => location.reload());
+$('set-clear').addEventListener('click', () => {
+  if (!confirm('Hapus semua pengaturan dan aturan alert yang tersimpan di browser ini?')) return;
+  try { localStorage.removeItem(SKEY); localStorage.removeItem('hws-rules'); } catch (e) {}
+  location.reload();
+});
+fillSettings();
+
+/* ================= ALERTS ================= */
+let alertFilter = 'all', alertSeq = 10;
+const alerts = [
+  { id: 1, sev: 'warn', title: 'Baterai rendah — Air Quality Node', desc: 'Level baterai 18%, di bawah batas 20%. Segera ganti atau isi daya.', t: Date.now() - 12 * 60e3, status: 'active', key: 'bat-aq' },
+  { id: 2, sev: 'info', title: 'Firmware baru tersedia', desc: 'UV Sensor (UV-506) dapat diperbarui dari v1.0.4 ke v1.0.5.', t: Date.now() - 3 * 3600e3, status: 'active', key: 'fw-uv' },
+  { id: 3, sev: 'warn', title: 'Kelembapan tinggi', desc: 'Kelembapan mencapai 86%, melewati batas 85%.', t: Date.now() - 9 * 3600e3, status: 'resolved', key: 'old-hum' },
+  { id: 4, sev: 'crit', title: 'Angin kencang', desc: 'Kecepatan angin 43 km/h melewati batas 40 km/h.', t: Date.now() - 26 * 3600e3, status: 'resolved', key: 'old-wind' }
+];
+let rules = [
+  { k: 'temp', label: 'Suhu tinggi', op: '>', val: 35, unit: '°C', on: true },
+  { k: 'hum', label: 'Kelembapan tinggi', op: '>', val: 85, unit: '%', on: true },
+  { k: 'wind', label: 'Angin kencang', op: '>', val: 40, unit: 'km/h', on: true },
+  { k: 'bat', label: 'Baterai rendah', op: '<', val: 20, unit: '%', on: true },
+  { k: 'off', label: 'Perangkat offline', op: '>', val: 5, unit: 'menit', on: true }
+];
+try { const r = JSON.parse(localStorage.getItem('hws-rules')); if (Array.isArray(r)) rules = rules.map(x => Object.assign(x, r.find(y => y.k === x.k) || {})); } catch (e) {}
+function saveRules() { try { localStorage.setItem('hws-rules', JSON.stringify(rules.map(({ k, val, on }) => ({ k, val, on })))); } catch (e) {} }
+
+function addAlert(sev, title, desc, key) {
+  alerts.unshift({ id: ++alertSeq, sev, title, desc, t: Date.now(), status: 'active', key });
+  renderAlerts(); toast('Alert baru: ' + title);
+}
+function renderAlerts() {
+  const active = alerts.filter(a => a.status === 'active');
+  const badge = document.querySelector('.badge-red');
+  if (badge) badge.style.display = active.length ? '' : 'none';
+  $('al-stats').innerHTML =
+    statCard('Alert Aktif', active.length, '', 'Perlu perhatian') +
+    statCard('Kritis', active.filter(a => a.sev === 'crit').length, '', 'Aktif') +
+    statCard('Peringatan', active.filter(a => a.sev === 'warn').length, '', 'Aktif') +
+    statCard('Selesai', alerts.filter(a => a.status === 'resolved').length, '', 'Riwayat');
+
+  const lbl = { crit: 'KRITIS', warn: 'PERINGATAN', info: 'INFO' };
+  const list = alerts.filter(a => alertFilter === 'all' || a.status === alertFilter);
+  $('al-list').innerHTML = list.length ? list.map(a => `
+    <div class="al ${a.sev} ${a.status === 'resolved' ? 'resolved' : ''}">
+      <div class="al-body">
+        <div class="al-title">${esc(a.title)} <span class="pill ${a.status === 'resolved' ? 'done' : a.sev}">${a.status === 'resolved' ? 'SELESAI' : lbl[a.sev]}</span></div>
+        <div class="al-desc">${esc(a.desc)}</div>
+        <div class="al-time">${ago(a.t)}</div>
+      </div>
+      <div class="al-act">
+        ${a.status === 'active' ? `<button class="btn sm" data-act="resolve" data-id="${a.id}">Selesaikan</button>` : ''}
+        <button class="btn sm danger" data-act="delete" data-id="${a.id}">Hapus</button>
+      </div>
+    </div>`).join('') : '<div class="empty">Tidak ada alert.</div>';
+
+  $('al-rules').innerHTML = rules.map(r => `
+    <div class="rule">
+      <div>${r.label}</div>
+      <div class="r-in">${r.op} <input class="inp" type="number" data-k="${r.k}" value="${r.val}"> ${r.unit}</div>
+      <label class="toggle"><input type="checkbox" data-k="${r.k}" ${r.on ? 'checked' : ''}><span></span></label>
+    </div>`).join('');
+}
+bindSeg('al-filter', 'f', f => { alertFilter = f; renderAlerts(); });
+$('al-clear-all').addEventListener('click', () => {
+  alerts.forEach(a => { if (a.status === 'active') a.status = 'resolved'; });
+  renderAlerts(); toast('Semua alert diselesaikan');
+});
+$('al-list').addEventListener('click', e => {
+  const b = e.target.closest('button[data-act]'); if (!b) return;
+  const i = alerts.findIndex(a => a.id === Number(b.dataset.id)); if (i < 0) return;
+  if (b.dataset.act === 'resolve') alerts[i].status = 'resolved'; else alerts.splice(i, 1);
+  renderAlerts();
+});
+$('al-rules').addEventListener('change', e => {
+  const k = e.target.dataset.k, r = rules.find(x => x.k === k); if (!r) return;
+  if (e.target.type === 'checkbox') r.on = e.target.checked;
+  else { const v = parseFloat(e.target.value); if (!isNaN(v)) r.val = v; }
+  saveRules(); toast('Aturan alert disimpan');
+});
+
+/* alert otomatis dari data MQTT */
+function checkLive(topic, v) {
+  if (isNaN(v)) return;
+  const k = topic === topicTemp ? 'temp' : topic === topicHum ? 'hum' : topic === topicWind ? 'wind' : null;
+  const r = k && rules.find(x => x.k === k);
+  if (!r || !r.on) return;
+  const key = 'live-' + k;
+  const open = alerts.find(a => a.key === key && a.status === 'active');
+  if (v > r.val) {
+    if (!open) addAlert(k === 'temp' ? 'crit' : 'warn', r.label, `Nilai terbaca ${v} ${r.unit}, melewati batas ${r.val} ${r.unit}.`, key);
+  } else if (open) { open.status = 'resolved'; renderAlerts(); }
+}
+const _onMsg = client.onMessageArrived;
+client.onMessageArrived = function (m) {
+  _onMsg(m);
+  try { checkLive(m.destinationName, parseFloat(m.payloadString)); } catch (e) {}
+};
+
+renderDevices(); renderAlerts();
+const _h = (location.hash || '').slice(1);
+if (PAGES.includes(_h) && _h !== 'dashboard') showPage(_h);
+
+connectMQTT();
+</script>
+</body>
+</html>
